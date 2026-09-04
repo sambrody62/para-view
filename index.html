@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta http-equiv="Content-Security-Policy"
+      content="default-src 'none'; connect-src https://lrnbwjlhffkmcqjttvvu.supabase.co; img-src https:; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Para</title>
+<style>
+body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+       max-width: 42rem; margin: 0 auto; padding: 1.5rem; line-height: 1.6; color: #1a1a1a; }
+h1 { font-size: 1.6rem; } h2 { font-size: 1.25rem; margin-bottom: 0.3rem; }
+img { max-width: 100%; border-radius: 8px; }
+li { margin: 0.25rem 0; }
+footer { margin-top: 3rem; color: #888; font-size: 0.85rem; }
+.muted { color: #888; }
+</style>
+</head>
+<body>
+<main id="page"><p class="muted">Loading…</p></main>
+<script>
+// Content arrives as a server-rendered, entity-escaped HTML fragment from the
+// para-assistant `view` edge function; the token in ?t= is the only secret.
+const API = "https://lrnbwjlhffkmcqjttvvu.supabase.co/functions/v1/view";
+const main = document.getElementById("page");
+const t = new URLSearchParams(location.search).get("t") || "";
+const fail = () => {
+  document.title = "Not found";
+  main.innerHTML = "<h1>Not found</h1><p>This page has expired or doesn’t exist.</p>";
+};
+if (!/^[0-9a-f]{32}$/.test(t)) fail();
+else fetch(API + "?t=" + t)
+  .then((r) => (r.ok ? r.json() : Promise.reject()))
+  .then((p) => { document.title = p.title; main.innerHTML = p.html; })
+  .catch(fail);
+</script>
+</body>
+</html>
