@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <meta http-equiv="Content-Security-Policy"
-      content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+      content="default-src 'none'; connect-src https://lrnbwjlhffkmcqjttvvu.supabase.co; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
 <title>Plan</title>
 <style>
 :root { --ink: #1d1b16; --muted: #7a7466; --paper: #fbf8f1; --line: #d9d2c3; --accent: #2f5d50; --field: #fff; }
@@ -38,9 +38,12 @@ button { margin-top: 26px; width: 100%; padding: 14px; font: inherit; font-weigh
 <body>
 <main id="app"><p class="note">Loading…</p></main>
 <script>
-// A paper-style weekly or daily planning form for Higgins. Everything it
-// shows travels in the URL hash (#d=<base64url JSON>), which browsers never
-// send to a server. Submit opens Messages with the filled-in text to Higgins.
+// A paper-style weekly or daily planning form for Higgins. Two link shapes:
+// short — ?f=week|day&to=<digits>&t=<share token>, the sprint fetched from the
+// para-assistant `view` function (server-escaped HTML, like index.html) and
+// the week/day label taken from the phone's date; long — #d=<base64url JSON>
+// carrying everything in the hash. Submit opens Messages with the plan text.
+const API = "https://lrnbwjlhffkmcqjttvvu.supabase.co/functions/v1/view";
 const FORMS = {
   week: {
     title: "Weekly Planning",
@@ -87,9 +90,28 @@ const el = (tag, props = {}, ...kids) => {
   return n;
 };
 
+const DAY_MS = 86_400_000;
+const md = (dt) => dt.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+// On Sunday the week being planned starts tomorrow.
+function labelFor(k) {
+  const now = new Date();
+  now.setHours(12, 0, 0, 0);
+  if (k === "day") return now.toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" });
+  const dow = now.getDay();
+  const mon = new Date(now.getTime() + (dow === 0 ? 1 : 1 - dow) * DAY_MS);
+  return `${md(mon)} – ${md(new Date(mon.getTime() + 6 * DAY_MS))}`;
+}
+
+function readQuery() {
+  const q = new URLSearchParams(location.search);
+  const k = q.get("f"), to = q.get("to") || "", t = q.get("t") || "";
+  if (!FORMS[k] || !/^\d{8,15}$/.test(to) || !/^[0-9a-f]{32}$/.test(t)) return null;
+  return { k, to: "+" + to, t, label: labelFor(k) };
+}
+
 function readData() {
   const m = location.hash.match(/d=([A-Za-z0-9_-]+)/);
-  if (!m) return null;
+  if (!m) return readQuery();
   try {
     const b64 = m[1].replace(/-/g, "+").replace(/_/g, "/");
     const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
@@ -98,7 +120,22 @@ function readData() {
   } catch { return null; }
 }
 
+function fetchedSprintBox(t) {
+  const summary = el("summary", { textContent: "90-day sprint" });
+  const body = el("div", { textContent: "Loading…" });
+  fetch(API + "?t=" + t)
+    .then((r) => (r.ok ? r.json() : Promise.reject()))
+    .then((p) => {
+      summary.textContent = p.title;
+      body.innerHTML = p.html;
+      body.querySelectorAll("h1, footer").forEach((n) => n.remove());
+    })
+    .catch(() => { body.textContent = "Couldn’t load your sprint — the form still works."; });
+  return el("details", {}, summary, body);
+}
+
 function sprintBox(d) {
+  if (d.t) return fetchedSprintBox(d.t);
   const box = el("details", {}, el("summary", { textContent: d.sprintLabel || "90-day sprint" }));
   const ul = el("ul");
   for (const g of d.sprint || []) {
