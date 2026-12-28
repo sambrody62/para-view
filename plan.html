@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta http-equiv="Content-Security-Policy"
+      content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>Plan</title>
+<style>
+:root { --ink: #1d1b16; --muted: #7a7466; --paper: #fbf8f1; --line: #d9d2c3; --accent: #2f5d50; --field: #fff; }
+@media (prefers-color-scheme: dark) {
+  :root { --ink: #ece7dc; --muted: #9d968a; --paper: #1b1a17; --line: #3a372f; --accent: #7fb8a6; --field: #24221e; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--paper); color: var(--ink);
+       font: 17px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+main { max-width: 36rem; margin: 0 auto; padding: 20px 16px 48px; }
+h1 { font-size: 1.5rem; margin: 0; letter-spacing: 0.01em; }
+.date { color: var(--muted); margin: 2px 0 18px; }
+details { border: 1px solid var(--line); border-radius: 10px; padding: 10px 14px; margin-bottom: 22px; background: var(--field); }
+summary { font-weight: 600; cursor: pointer; color: var(--accent); }
+details ul { margin: 10px 0 2px; padding-left: 18px; }
+details li { margin: 6px 0; }
+.area { font-weight: 600; }
+.done { color: var(--muted); font-size: 0.92em; display: block; }
+label { display: block; font-weight: 600; margin: 18px 0 6px; }
+.hint { font-weight: 400; color: var(--muted); font-size: 0.9em; }
+textarea { width: 100%; min-height: 3.2em; padding: 10px 12px; font: inherit; color: var(--ink);
+           background: var(--field); border: 1px solid var(--line); border-radius: 8px; resize: vertical; }
+textarea:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+button { margin-top: 26px; width: 100%; padding: 14px; font: inherit; font-weight: 600; border: 0;
+         border-radius: 10px; background: var(--accent); color: var(--paper); cursor: pointer; }
+.note { color: var(--muted); font-size: 0.9em; text-align: center; margin-top: 10px; }
+.err { color: #b3261e; }
+</style>
+</head>
+<body>
+<main id="app"><p class="note">Loading…</p></main>
+<script>
+// A paper-style weekly or daily planning form for Higgins. Everything it
+// shows travels in the URL hash (#d=<base64url JSON>), which browsers never
+// send to a server. Submit opens Messages with the filled-in text to Higgins.
+const FORMS = {
+  week: {
+    title: "Weekly Planning",
+    intro: (d) => `Week of ${d.label}`,
+    fields: [
+      ["money", "Money", "This week's income outcome"],
+      ["family", "Family & relationships", ""],
+      ["project", "Long-term project", ""],
+      ["risk", "Biggest risk to focus", "optional"],
+    ],
+    text: (v, d) => [
+      `My 3 outcomes this week (week of ${d.label}):`,
+      `1. Money: ${v.money}`,
+      `2. Family & relationships: ${v.family}`,
+      `3. Long-term project: ${v.project}`,
+      ...(v.risk ? [`Biggest risk to focus: ${v.risk}`] : []),
+    ],
+    required: ["money", "family", "project"],
+  },
+  day: {
+    title: "Daily Focus",
+    intro: (d) => d.label,
+    fields: [
+      ["t1", "Top 3 — 1", ""],
+      ["t2", "Top 3 — 2", ""],
+      ["t3", "Top 3 — 3", ""],
+      ["one", "The one that matters most", "optional"],
+      ["rev", "Revenue move of the day", "optional"],
+    ],
+    text: (v) => [
+      "My top 3 today:",
+      `1. ${v.t1}`, `2. ${v.t2}`, `3. ${v.t3}`,
+      ...(v.one ? [`The one that matters most: ${v.one}`] : []),
+      ...(v.rev ? [`Revenue move: ${v.rev}`] : []),
+    ],
+    required: ["t1", "t2", "t3"],
+  },
+};
+
+const app = document.getElementById("app");
+const el = (tag, props = {}, ...kids) => {
+  const n = Object.assign(document.createElement(tag), props);
+  for (const k of kids) n.append(k);
+  return n;
+};
+
+function readData() {
+  const m = location.hash.match(/d=([A-Za-z0-9_-]+)/);
+  if (!m) return null;
+  try {
+    const b64 = m[1].replace(/-/g, "+").replace(/_/g, "/");
+    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    const d = JSON.parse(new TextDecoder().decode(bytes));
+    return FORMS[d.k] && /^\+\d{8,15}$/.test(d.to) ? d : null;
+  } catch { return null; }
+}
+
+function sprintBox(d) {
+  const box = el("details", {}, el("summary", { textContent: d.sprintLabel || "90-day sprint" }));
+  const ul = el("ul");
+  for (const g of d.sprint || []) {
+    ul.append(el("li", {}, el("span", { className: "area", textContent: `${g.a}: ` }), g.t,
+      ...(g.d ? [el("span", { className: "done", textContent: g.d })] : [])));
+  }
+  box.append(ul);
+  if (d.week?.length) {
+    box.append(el("p", { className: "area", textContent: "This week" }));
+    box.append(el("ol", {}, ...d.week.map((o) => el("li", { textContent: o }))));
+  }
+  return box;
+}
+
+const draftKey = (d) => `plan:${d.k}:${d.label}`;
+const loadDraft = (d) => { try { return JSON.parse(localStorage.getItem(draftKey(d))) || {}; } catch { return {}; } };
+const saveDraft = (d, v) => { try { localStorage.setItem(draftKey(d), JSON.stringify(v)); } catch {} };
+
+function render(d) {
+  const form = FORMS[d.k];
+  document.title = form.title;
+  const draft = loadDraft(d);
+  const inputs = {};
+  const fields = form.fields.map(([id, name, hint]) => {
+    inputs[id] = el("textarea", { id, value: draft[id] || "" });
+    return [el("label", { htmlFor: id }, name, ...(hint ? [" ", el("span", { className: "hint", textContent: hint })] : [])), inputs[id]];
+  }).flat();
+  const values = () => Object.fromEntries(Object.entries(inputs).map(([k, i]) => [k, i.value.trim()]));
+  const note = el("p", { className: "note", textContent: "Opens Messages with your plan — then tap Send." });
+  const button = el("button", { type: "button", textContent: "Send to Higgins" });
+  app.addEventListener("input", () => saveDraft(d, values()));
+  button.addEventListener("click", () => {
+    const v = values();
+    const missing = form.required.filter((k) => !v[k]);
+    if (missing.length) {
+      note.className = "note err";
+      note.textContent = "Fill in all three first.";
+      inputs[missing[0]].focus();
+      return;
+    }
+    location.href = `sms:${d.to}?&body=${encodeURIComponent(form.text(v, d).join("\n"))}`;
+  });
+  app.replaceChildren(el("h1", { textContent: form.title }), el("p", { className: "date", textContent: form.intro(d) }),
+    sprintBox(d), ...fields, button, note);
+}
+
+const data = readData();
+if (data) render(data);
+else app.replaceChildren(el("h1", { textContent: "Link not recognised" }),
+  el("p", { textContent: "Ask Higgins for a fresh planning link." }));
+</script>
+</body>
+</html>
